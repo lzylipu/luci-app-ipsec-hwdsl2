@@ -336,9 +336,10 @@ const methods = {
 
             const cn = container_name();
 
-            // First check duplicate
-            const exist_check = exec_capture('docker exec ' + shell_quote(cn) + ' grep -q "^\\"' + name + '\\" " /etc/ppp/chap-secrets');
-            if (exist_check.rc == 0) {
+            // First check duplicate (match both quoted and unquoted entries in chap-secrets or ipsec.d/passwd)
+            const dup_chap = exec_capture(sprintf("docker exec %s grep -Eq '^\\"?%s\\"?[[:space:]]' /etc/ppp/chap-secrets", shell_quote(cn), name));
+            const dup_pass = exec_capture(sprintf("docker exec %s grep -Eq '^%s:' /etc/ipsec.d/passwd", shell_quote(cn), name));
+            if (dup_chap.rc == 0 || dup_pass.rc == 0) {
                 return { error: 'user already exists' };
             }
 
@@ -500,6 +501,9 @@ const methods = {
                 exec_capture('rm -rf /www/luci-static/resources/ipsec_backups');
                 return { error: 'Failed to create backup archive file' };
             }
+
+            // 1 小时后自动清理本次导出的备份包，避免敏感密钥长期滞留静态目录
+            exec_capture('(sleep 3600 && rm -rf ' + shell_quote(backup_dir) + ') </dev/null >/dev/null 2>&1 &');
 
             return { url: '/luci-static/resources/ipsec_backups/' + token + '/ipsec-vpn-backup.tar.gz' };
         }

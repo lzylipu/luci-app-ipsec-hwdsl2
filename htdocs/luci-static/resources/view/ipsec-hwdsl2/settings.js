@@ -106,7 +106,7 @@ return view.extend({
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
+                    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
                     ui.addNotification(null, E('p', _('配置备份下载成功')), 'success');
                 } else {
                     ui.addNotification(null, E('p', _('备份失败：未返回有效的备份内容')));

@@ -96,14 +96,20 @@ return view.extend({
                 ui.hideModal();
                 if (r.error) {
                     ui.addNotification(null, E('p', _('备份失败: ') + r.error));
-                } else if (r.url) {
-                    const a = E('a', { href: r.url, download: 'ipsec-vpn-backup.tar.gz' });
+                } else if (r.content_base64) {
+                    const bin = atob(r.content_base64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const blob = new Blob([bytes], { type: 'application/gzip' });
+                    const url = URL.createObjectURL(blob);
+                    const a = E('a', { href: url, download: r.filename || 'ipsec-vpn-backup.tar.gz' });
                     document.body.appendChild(a);
                     a.click();
                     document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
                     ui.addNotification(null, E('p', _('配置备份下载成功')), 'success');
                 } else {
-                    ui.addNotification(null, E('p', _('备份失败：未返回有效的下载路径')));
+                    ui.addNotification(null, E('p', _('备份失败：未返回有效的备份内容')));
                 }
             } catch (err) {
                 ui.hideModal();

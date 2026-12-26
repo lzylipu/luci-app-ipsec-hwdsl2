@@ -256,8 +256,7 @@ const methods = {
                 push(rows, {
                     name: name,
                     l2tp_present: l2tp_users[name] ? true : false,
-                    xauth_present: xauth_users[name] ? true : false,
-                    password: l2tp_users[name] || null
+                    xauth_present: xauth_users[name] ? true : false
                 });
             }
             return { users: rows, total: length(rows) };
@@ -438,15 +437,10 @@ const methods = {
             
             uci.commit('ipsec-hwdsl2');
 
-            // 2. 清理之前的临时备份，并生成随机 Token
-            exec_capture('rm -rf /www/luci-static/resources/ipsec_backups');
+            // 2. 使用随机文件名在 /tmp 打包；备份只经已登录的 RPC 返回，绝不放入公开 /www
             let rand_data = readfile('/dev/urandom', 16);
-            let token = substr(b64enc(rand_data), 0, 16);
-            // 移除非法字符，保证 token 安全
-            token = replace(token, /[^A-Za-z0-9]/g, 'x');
-            
-            let backup_dir = '/www/luci-static/resources/ipsec_backups/' + token;
-            exec_capture('mkdir -p ' + shell_quote(backup_dir));
+            let token = replace(substr(b64enc(rand_data), 0, 16), /[^A-Za-z0-9]/g, 'x');
+            let tar_dest = '/tmp/ipsec-vpn-backup-' + token + '.tar.gz';
 
             // 3. 创建用户宿主机目录结构的临时打包区
             exec_capture('rm -rf /tmp/ipsec_backup');
@@ -488,24 +482,23 @@ const methods = {
                 f.close();
             }
 
-            // 5. 直接打包到静态资源目录
-            let tar_dest = backup_dir + '/ipsec-vpn-backup.tar.gz';
+            // 5. 打包后通过带 LuCI 登录鉴权的 RPC 返回 Base64，读取后立即删除临时文件
             let pack_r = exec_capture('tar -cz -C /tmp/ipsec_backup . > ' + shell_quote(tar_dest));
             exec_capture('rm -rf /tmp/ipsec_backup');
-            
-            // 赋予 755 权限使得 uhttpd 可以访问该直链下载
-            exec_capture('chmod 755 /www/luci-static/resources/ipsec_backups');
-            exec_capture('chmod -R 755 ' + shell_quote(backup_dir));
-
             if (pack_r.rc != 0) {
-                exec_capture('rm -rf /www/luci-static/resources/ipsec_backups');
+                exec_capture('rm -f ' + shell_quote(tar_dest));
                 return { error: 'Failed to create backup archive file' };
             }
 
-            // 1 小时后自动清理本次导出的备份包，避免敏感密钥长期滞留静态目录
-            exec_capture('(sleep 3600 && rm -rf ' + shell_quote(backup_dir) + ') </dev/null >/dev/null 2>&1 &');
-
-            return { url: '/luci-static/resources/ipsec_backups/' + token + '/ipsec-vpn-backup.tar.gz' };
+            let encoded = exec_capture('base64 ' + shell_quote(tar_dest));
+            exec_capture('rm -f ' + shell_quote(tar_dest));
+            if (encoded.rc != 0 || !encoded.out) {
+                return { error: 'Failed to read backup archive file' };
+            }
+            return {
+                content_base64: join('', split(encoded.out, /\s+/)),
+                filename: 'ipsec-vpn-backup.tar.gz'
+            };
         }
     },
 
